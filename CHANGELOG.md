@@ -449,6 +449,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- Updated DOMPurify to 3.5.0 (GHSA-hrxw-jjj6-2g2j, template-expression bypass with
+  `SAFE_FOR_TEMPLATES`), and the `url` (RUSTSEC-2026-0592) and `cookie` (RUSTSEC-2026-0594) crates.
 - Deleting the app lock's passphrase from the keychain no longer opens a locked Blackwall. The lock
   screen says the passphrase is missing and offers **Try again** or, after confirmation, **Reset**,
   which erases this device's conversations, memories, backups and run traces, keeps settings,
