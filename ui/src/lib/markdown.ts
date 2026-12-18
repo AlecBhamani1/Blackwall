@@ -27,24 +27,23 @@ export function renderMarkdown(source: string): string {
   });
   const html = marked.parse(source, { async: false }) as string;
   const template = document.createElement('template');
-  template.content.append(
-    purify.sanitize(html, {
-      // Model text must not draw controls that imitate Blackwall prompts.
-      FORBID_TAGS: [
-        'style',
-        'script',
-        'iframe',
-        'object',
-        'embed',
-        'form',
-        'button',
-        'textarea',
-        'select',
-      ],
-      FORBID_ATTR: ['style'],
-      RETURN_DOM_FRAGMENT: true,
-    }),
-  );
+  const sanitized = purify.sanitize(html, {
+    // Model text must not draw controls that imitate Blackwall prompts.
+    FORBID_TAGS: [
+      'style',
+      'script',
+      'iframe',
+      'object',
+      'embed',
+      'form',
+      'button',
+      'textarea',
+      'select',
+    ],
+    FORBID_ATTR: ['style'],
+    RETURN_DOM_FRAGMENT: true,
+  });
+  if (sanitized) template.content.append(sanitized);
   // GFM task lists render disabled checkboxes; every other input is removed.
   for (const input of template.content.querySelectorAll('input')) {
     if (input.type === 'checkbox') input.disabled = true;
