@@ -23,7 +23,6 @@ pub fn initialize(identifier: &str) -> Result<(), String> {
         .map_err(|_| "Application identity was already initialized.".into())
 }
 pub fn configure_acceptance_webviews(config: &mut tauri::Config) {
-    // Set through the Rust API: this Tauri version emits a Vec for the config's array field.
     // These fixed UUID bytes keep each acceptance webview persistent and independent.
     let store = match config.identifier.as_str() {
         "com.blackwall.acceptance.host" => Some([
@@ -36,7 +35,7 @@ pub fn configure_acceptance_webviews(config: &mut tauri::Config) {
     };
     if let Some(store) = store {
         for window in &mut config.app.windows {
-            window.data_store_identifier = Some(store);
+            window.profile_identifier = Some(store);
         }
     }
 }
