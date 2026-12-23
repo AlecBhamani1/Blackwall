@@ -24,8 +24,8 @@
     "verify": "npm run check && npm run test && npm run build"
   },
   "devDependencies": {
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
-    "lefthook": "2.2.2"
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "lefthook": "2.3.3"
   }
 }
