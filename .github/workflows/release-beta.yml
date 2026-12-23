@@ -114,7 +114,7 @@ jobs:
         run: |
           node --input-type=module -e "import fs from 'node:fs'; import {releaseVersionParts} from './scripts/release/validate.mjs'; releaseVersionParts(process.env.RELEASE_VERSION); const path='src/app/tauri.conf.json'; const config=JSON.parse(fs.readFileSync(path,'utf8')); config.version=process.env.RELEASE_VERSION; fs.writeFileSync(path,JSON.stringify(config,null,2)+'\n');"
       - name: Build and upload signed updater artifacts to the draft
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
