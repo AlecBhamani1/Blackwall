@@ -47,7 +47,7 @@ keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust"]
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6.3", features = ["windows-native"], optional = true }
-process-wrap = { version = "10.0.1", default-features = false, features = ["tokio1", "job-object", "kill-on-drop", "creation-flags"] }
+process-wrap = { version = "11.1.0", default-features = false, features = ["tokio1", "job-object", "kill-on-drop", "creation-flags"] }
 windows = { version = "0.62.2", features = ["Win32_System_Threading"] }
 
 [features]
