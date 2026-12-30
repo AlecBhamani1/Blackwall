@@ -192,11 +192,12 @@ pub async fn run(
     emit: Arc<dyn Fn(AgentEvent) + Send + Sync>,
 ) -> Result<String, String> {
     let project = workspace.clone();
-    let instructions = crate::agent::instruction_task(move || {
-        crate::instructions::Instructions::discover(&project, None, &Default::default())
-    })
-    .await
-    .map_err(|error| error.to_string())?;
+    let instructions =
+        crate::agent::instruction_task("Discovering subagent instructions", move || {
+            crate::instructions::Instructions::discover(&project, None, &Default::default())
+        })
+        .await
+        .map_err(|error| error.to_string())?;
     let (approvals, settings, command_tools) = (
         Approvals::default(),
         SubagentSettings::default(),
@@ -460,15 +461,16 @@ async fn local(
         let calls = turn.calls.clone();
         let previous_sources = instructions.sources();
         let previous_warnings = instructions.warnings.clone();
-        let (updated, discovered) = crate::agent::instruction_task(move || {
-            let mut discovered = false;
-            for call in &calls {
-                discovered |= instructions.for_tool(&project, call);
-            }
-            (instructions, discovered)
-        })
-        .await
-        .map_err(|error| error.to_string())?;
+        let (updated, discovered) =
+            crate::agent::instruction_task("Checking subagent tool instructions", move || {
+                let mut discovered = false;
+                for call in &calls {
+                    discovered |= instructions.for_tool(&project, call);
+                }
+                (instructions, discovered)
+            })
+            .await
+            .map_err(|error| error.to_string())?;
         instructions = updated;
         if instructions.sources() != previous_sources || instructions.warnings != previous_warnings
         {

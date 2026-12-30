@@ -243,7 +243,7 @@ impl From<blackwall_core::agent::AgentError> for CommandError {
                 retryable: false,
                 detail: None,
             },
-            AgentError::Instructions | AgentError::Tool(_) => Self {
+            AgentError::Instructions(_) | AgentError::Tool(_) => Self {
                 code: "agent_error",
                 message: error.to_string(),
                 retryable: false,

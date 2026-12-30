@@ -63,8 +63,8 @@ pub enum AgentError {
     Iterations,
     #[error("The conversation is too large for this agent run. Start a new conversation with a shorter task.")]
     Context,
-    #[error("Project instructions could not be loaded. Try again.")]
-    Instructions,
+    #[error(transparent)]
+    Instructions(#[from] InstructionError),
     #[error(transparent)]
     Tool(#[from] tools::ToolError),
 }
@@ -77,7 +77,7 @@ impl AgentError {
             Self::Review(_) => "review",
             Self::Iterations => "iterations",
             Self::Context => "context",
-            Self::Instructions => "instructions",
+            Self::Instructions(_) => "instructions",
             Self::Tool(error) => error.kind(),
         }
     }
@@ -90,7 +90,7 @@ impl AgentError {
             Self::Budget(ContextError::Iterations) | Self::Iterations => RunReason::Iterations,
             Self::Budget(ContextError::Model(_)) | Self::Model(_) => RunReason::Model,
             // `Denied` is only a run that completed after a denial; a run that fails is an error.
-            Self::Budget(_) | Self::Review(_) | Self::Instructions | Self::Tool(_) => {
+            Self::Budget(_) | Self::Review(_) | Self::Instructions(_) | Self::Tool(_) => {
                 RunReason::Error
             }
         }
@@ -324,16 +324,8 @@ impl Agent<'_> {
         let subagents = subagents.within(limits.as_ref());
         let mcp_directory = user_directory.map(std::path::Path::to_path_buf);
         let skills_directory = user_directory.map(|directory| directory.join("skills"));
-        let (skills, skill_warnings) = match user_directory {
-            Some(directory) => {
-                let directory = directory.join("skills");
-                instruction_task(move || {
-                    crate::skills::SkillStore::open_with_limit(&directory, max_skill_kib)
-                        .and_then(|store| store.load())
-                })
-                .await?
-                .map_err(|_| AgentError::Instructions)?
-            }
+        let (skills, skill_warnings) = match &skills_directory {
+            Some(directory) => list_skills(directory.clone(), max_skill_kib).await?,
             None => (vec![], vec![]),
         };
         // Proposals need the owner's skill folder and the message they came from.
@@ -342,7 +334,7 @@ impl Agent<'_> {
             .map(|(directory, tools)| (directory.join("skills"), tools.source.clone()));
         let workspace = self.workspace.clone();
         let user_directory = user_directory.map(std::path::Path::to_path_buf);
-        let mut guidance = instruction_task(move || {
+        let mut guidance = instruction_task("Discovering project instructions", move || {
             crate::instructions::Instructions::discover(
                 &workspace,
                 user_directory.as_deref(),
@@ -410,8 +402,10 @@ impl Agent<'_> {
             .map(str::to_owned);
         if let (false, Some(directory), Some(text)) = (compact, &skills_directory, typed) {
             let (directory, saved) = (directory.clone(), skills.clone());
-            match instruction_task(move || crate::skills::invocation(&directory, &saved, &text))
-                .await?
+            match instruction_task("Loading the requested skill", move || {
+                crate::skills::invocation(&directory, &saved, &text)
+            })
+            .await?
             {
                 Some(crate::skills::Invocation::Run {
                     name,
@@ -607,7 +601,7 @@ impl Agent<'_> {
             let calls = turn.calls.clone();
             let previous_sources = guidance.sources();
             let previous_warnings = guidance.warnings.clone();
-            let (updated, deferred) = instruction_task(move || {
+            let (updated, deferred) = instruction_task("Checking tool instructions", move || {
                 let mut discovered = false;
                 for call in &calls {
                     discovered |= guidance.for_tool(&workspace, call);
@@ -962,16 +956,61 @@ impl Agent<'_> {
     }
 }
 
+const INSTRUCTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+async fn list_skills(
+    directory: std::path::PathBuf,
+    max_skill_kib: u16,
+) -> Result<(Vec<crate::skills::Skill>, Vec<String>), InstructionError> {
+    instruction_task("Listing skills", move || {
+        crate::skills::SkillStore::open_with_limit(&directory, max_skill_kib)
+            .and_then(|store| store.load())
+    })
+    .await?
+    .map_err(InstructionError::Skills)
+}
+
+#[derive(Debug, Error)]
+pub enum InstructionError {
+    #[error("Listing skills failed: {0}")]
+    Skills(#[source] crate::skills::SkillError),
+    #[error("{0} timed out after {seconds} seconds waiting for a blocking worker.", seconds = INSTRUCTION_TIMEOUT.as_secs())]
+    QueueTimeout(&'static str),
+    #[error("{0} timed out after work started ({seconds}-second limit).", seconds = INSTRUCTION_TIMEOUT.as_secs())]
+    Timeout(&'static str),
+    #[error("{0} failed because the worker panicked.")]
+    Panicked(&'static str),
+    #[error("{0} was cancelled.")]
+    Cancelled(&'static str),
+}
+
 pub(crate) async fn instruction_task<T: Send + 'static>(
+    operation: &'static str,
     work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, AgentError> {
-    tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        tokio::task::spawn_blocking(work),
-    )
-    .await
-    .map_err(|_| AgentError::Instructions)?
-    .map_err(|_| AgentError::Instructions)
+) -> Result<T, InstructionError> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    // The deadline includes time in Tokio's blocking queue as well as filesystem work.
+    let started = Arc::new(AtomicBool::new(false));
+    let worker_started = started.clone();
+    let mut task = tokio::task::spawn_blocking(move || {
+        worker_started.store(true, Ordering::Relaxed);
+        work()
+    });
+    match tokio::time::timeout(INSTRUCTION_TIMEOUT, &mut task).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) if error.is_panic() => Err(InstructionError::Panicked(operation)),
+        Ok(Err(_)) => Err(InstructionError::Cancelled(operation)),
+        Err(_) => {
+            // Abort prevents queued work from starting after the caller has given up.
+            task.abort();
+            if started.load(Ordering::Relaxed) {
+                Err(InstructionError::Timeout(operation))
+            } else {
+                Err(InstructionError::QueueTimeout(operation))
+            }
+        }
+    }
 }
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
@@ -984,6 +1023,36 @@ mod tests {
     use crate::protocol::{ApprovalDecision, ResolveApprovalRequest};
     use futures_util::future::BoxFuture;
     use std::sync::Mutex;
+
+    #[tokio::test(start_paused = true)]
+    async fn instruction_timeout_distinguishes_work_that_started() {
+        let (started, entered) = tokio::sync::oneshot::channel();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let work = instruction_task("Discovering project instructions", move || {
+            let _ = started.send(());
+            let _ = gate.recv();
+        });
+        let (result, ()) = tokio::join!(work, async {
+            entered.await.unwrap();
+            tokio::time::advance(INSTRUCTION_TIMEOUT).await;
+        });
+        drop(release);
+        assert!(matches!(
+            result,
+            Err(InstructionError::Timeout(
+                "Discovering project instructions"
+            ))
+        ));
+    }
+
+    #[tokio::test]
+    async fn instruction_panics_do_not_expose_worker_payloads() {
+        let error = instruction_task("Checking tool instructions", || panic!("private contents"))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, InstructionError::Panicked(_)));
+        assert!(!error.to_string().contains("private contents"));
+    }
 
     #[test]
     fn run_reasons_come_from_typed_errors_and_have_distinct_exit_codes() {
@@ -1009,7 +1078,12 @@ mod tests {
             (AgentError::Model(ModelError::Limit), RunReason::Model),
             (AgentError::Tool(tools::ToolError::File), RunReason::Error),
             (AgentError::Budget(ContextError::History), RunReason::Error),
-            (AgentError::Instructions, RunReason::Error),
+            (
+                AgentError::Instructions(InstructionError::Timeout(
+                    "Discovering project instructions",
+                )),
+                RunReason::Error,
+            ),
         ];
         for (error, reason) in cases {
             assert_eq!(error.reason(), reason, "{error:?}");
