@@ -23,6 +23,39 @@ function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
 }
 
 describe('MessageCell', () => {
+  it('rotates thinking text until the first answer token, then keeps only the cursor', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = message({ content: '', status: 'streaming' });
+      const { rerender } = render(MessageCell, { props: { message: pending } });
+      const status = screen.getByRole('status', { name: 'Blackwall is responding' });
+      expect(status).toHaveTextContent('Thinking…');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(status).toHaveTextContent('Considering…');
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(status).toHaveTextContent('Thinking…');
+
+      await rerender({ message: { ...pending, content: 'Hello' } });
+      expect(status).toHaveTextContent(/^$/);
+      expect(status.querySelector('.streaming-cursor')).toBeInTheDocument();
+      expect(vi.getTimerCount()).toBe(0);
+      await rerender({ message: message() });
+      expect(status).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('removes thinking text when a tool starts or the response stops', async () => {
+    const pending = message({ content: '', status: 'streaming' });
+    const { rerender } = render(MessageCell, { props: { message: pending } });
+    const tools = [{ id: 'read', name: 'read_file', arguments: '{}', status: 'running' as const }];
+    await rerender({ message: { ...pending, tools } });
+    expect(screen.queryByText('Thinking…')).toBeNull();
+    await rerender({ message: { ...pending, status: 'stopped' } });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('keeps reasoning collapsed under its duration, apart from the answer', async () => {
     const user = userEvent.setup();
     const { container } = render(MessageCell, {
