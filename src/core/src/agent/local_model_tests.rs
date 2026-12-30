@@ -203,6 +203,62 @@ async fn run_with_policy(
     (result, events)
 }
 
+#[test]
+fn skill_listing_times_out_in_a_saturated_blocking_pool() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let user = folder("queued-skills");
+        let directory = user.join("skills");
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let busy = tokio::task::spawn_blocking(move || gate.recv());
+        // Submit the real first instruction task before advancing its deadline.
+        let listing = list_skills(directory.clone(), 64);
+        tokio::pin!(listing);
+        assert!(futures_util::poll!(&mut listing).is_pending());
+        tokio::time::advance(INSTRUCTION_TIMEOUT).await;
+        let error = listing.await.unwrap_err();
+        assert!(matches!(
+            error,
+            InstructionError::QueueTimeout("Listing skills")
+        ));
+        assert!(error.to_string().contains("waiting for a blocking worker"));
+
+        release.send(()).unwrap();
+        busy.await.unwrap().unwrap();
+        // Drain the queue. An abandoned skill listing would create the directory.
+        tokio::task::spawn_blocking(|| ()).await.unwrap();
+        assert!(!directory.exists());
+        std::fs::remove_dir_all(user).unwrap();
+    });
+}
+
+#[tokio::test]
+async fn skill_store_failures_reach_the_agent_with_their_cause() {
+    let (fake, bodies) = text_call_server().await;
+    let project = folder("skill-error-project");
+    let user = folder("skill-error-user");
+    std::fs::write(user.join("skills"), "not a directory").unwrap();
+    let backend =
+        crate::model::HttpModel::new(&format!("{}/v1", fake.origin()), "m", None).unwrap();
+    let (result, _) =
+        run_with_policy(&backend, &project, &user, Approvals::default(), |_| {}).await;
+    let error = result.unwrap_err();
+    assert!(matches!(
+        error,
+        AgentError::Instructions(InstructionError::Skills(crate::skills::SkillError::File))
+    ));
+    assert_eq!(error.kind(), "instructions");
+    assert!(error.to_string().contains("Listing skills failed"));
+    assert!(bodies.lock().unwrap().is_empty());
+    std::fs::remove_dir_all(project).unwrap();
+    std::fs::remove_dir_all(user).unwrap();
+}
+
 #[tokio::test]
 async fn text_tool_call_always_asks() {
     for decision in [ApprovalDecision::AlwaysAllow, ApprovalDecision::Deny] {

@@ -27,6 +27,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   loopback-only development relays may still run without one.
 ### Fixed
 
+- Agent errors now identify which skill or instruction step failed and distinguish a wait for
+  a worker from a timeout after work began. Timed-out jobs still in the queue are cancelled.
 - An empty model answer no longer makes later chat messages fail with invalid saved history.
   Conversations affected by the earlier empty-answer bug recover on their next request while
   retaining their messages and valid checkpoints.
