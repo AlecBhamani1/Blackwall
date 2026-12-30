@@ -9,6 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Chat now cycles through short thinking phrases beside the blinking cursor while waiting for
+  the assistant's first text or tool activity.
 - Chat's Web access toggle now authorizes built-in searches and public page reads for the run
   without an extra approval. Explicit ask/deny rules and network validation still apply. Settings
   → Privacy & security → Rules & sandbox → Your rules adds an Allowed commands section to add,
