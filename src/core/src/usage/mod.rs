@@ -760,8 +760,11 @@ impl Aggregate {
         let mut totals = self.totals;
         totals.total = totals.tokens.total();
         totals.sessions = self.sessions.len() as u64;
-        totals.run_success =
-            (totals.runs > 0).then(|| totals.completed_runs as f64 / totals.runs as f64);
+        totals.run_success = if totals.runs == 0 {
+            None
+        } else {
+            Some(totals.completed_runs as f64 / totals.runs as f64)
+        };
         totals.median_output_speed = self.speed.quantile(0.5);
         let all = totals.total;
         let by_total = |a: &GroupRow, b: &GroupRow| {
