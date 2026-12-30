@@ -9,6 +9,8 @@
   import LogoMark from './LogoMark.svelte';
 
   export let message: ChatMessage;
+  const thinkingPhrases = ['Thinking…', 'Considering…', 'Working it out…', 'Thinking it through…'];
+  let thinkingIndex = 0;
   let copied = false;
   let reasoningOpen = false;
   let reasoningHtml = '';
@@ -21,6 +23,16 @@
     renderedReasoning = reasoning;
   }
   $: thoughtSeconds = Math.max(1, Math.round((message.reasoningMs ?? 0) / 1000));
+
+  function rotateThinkingText() {
+    thinkingIndex = 0;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const timer = window.setInterval(() => {
+      thinkingIndex = (thinkingIndex + 1) % thinkingPhrases.length;
+    }, 2_000);
+    return () => window.clearInterval(timer);
+  }
 
   async function copyMessage() {
     if (!message.content || !navigator.clipboard) return;
@@ -68,7 +80,14 @@
       </div>{/if}
 
     {#if message.status === 'streaming'}
-      <span class="streaming-cursor" aria-label="Blackwall is responding"></span>
+      <span role="status" aria-label="Blackwall is responding">
+        <span class="streaming-cursor"></span>
+        {#if message.role === 'assistant' && !parts.length && !message.children?.length}
+          <span class="thinking" aria-hidden="true" {@attach rotateThinkingText}>
+            {thinkingPhrases[thinkingIndex]}
+          </span>
+        {/if}
+      </span>
     {/if}
 
     {#if message.error}
@@ -375,6 +394,12 @@
     background: var(--accent);
     vertical-align: -2px;
     animation: cursor-pulse 900ms ease-in-out infinite;
+  }
+
+  .thinking {
+    margin-left: 7px;
+    color: var(--text-muted);
+    font-size: 13px;
   }
 
   .message-error {
